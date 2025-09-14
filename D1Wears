@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>D1 Wears Est. 2025</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+            color: #1f2937;
+            /* Background image and overlay */
+            background-image: url('https://placehold.co/1920x1080/E5E7EB/FFFFFF?text=Cozy+Background');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            position: relative;
+        }
+        body::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.6); /* Semi-transparent white overlay */
+            z-index: -1;
+        }
+        .modal {
+            display: none;
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.4);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+        }
+        .modal-content {
+            position: relative;
+            background-color: #fefefe;
+            margin: 5% auto;
+            padding: 20px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 600px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            animation-name: animatetop;
+            animation-duration: 0.4s;
+        }
+        @keyframes animatetop {
+            from {top: -300px; opacity: 0}
+            to {top: 0; opacity: 1}
+        }
+        .close-btn {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+        }
+        .close-btn:hover,
+        .close-btn:focus {
+            color: black;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        /* Mobile-first styling */
+        @media (min-width: 768px) {
+            .modal-content {
+                margin: 10% auto;
+            }
+        }
+        
+    </style>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, doc, onSnapshot, collection, query, where, getDocs, addDoc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        import { setLogLevel } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+        // Firebase configuration and initialization
+        setLogLevel('Debug');
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+
+        let app, db, auth, userId;
+        let isAuthReady = false;
+
+        try {
+            app = initializeApp(firebaseConfig);
+            db = getFirestore(app);
+            auth = getAuth(app);
+            
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    isAuthReady = true;
+                    console.log("Firebase authenticated. User ID:", userId);
+                    initializeDataListeners();
+                } else {
+                    try {
+                        if (typeof __initial_auth_token !== 'undefined') {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    } catch (error) {
+                        console.error("Firebase Auth Error:", error);
+                    }
+                }
+            });
+        } catch (e) {
+            console.error("Failed to initialize Firebase:", e);
+        }
+
+        const logoUrl = 'https://placehold.co/200x50/374151/FFFFFF?text=D1+WEARS';
+
+        // UI elements
+        const toggleViewBtn = document.getElementById('toggle-view-btn');
+        const adminSection = document.getElementById('admin-section');
+        const shopSection = document.getElementById('shop-section');
+        const productList = document.getElementById('product-list');
+        const cartCount = document.getElementById('cart-count');
+        const cartModal = document.getElementById('cart-modal');
+        const cartItemsContainer = document.getElementById('cart-items');
+        const cartTotal = document.getElementById('cart-total');
+        const productModal = document.getElementById('product-modal');
+        const productDetailsContainer = document.getElementById('product-details');
+        const addProductForm = document.getElementById('add-product-form');
+
+        let currentProducts = [];
+        let currentCart = [];
+        let selectedProduct = null;
+
+        // --- Data Listeners ---
+        function initializeDataListeners() {
+            const productsPath = `/artifacts/${appId}/users/${userId}/products`;
+            const productsRef = collection(db, productsPath);
+            
+            // Check if products exist, if not, add some dummy data
+            getDocs(productsRef).then(snapshot => {
+                if (snapshot.empty) {
+                    addInitialProducts();
+                }
+            });
+
+            // Products listener
+            onSnapshot(productsRef, (snapshot) => {
+                currentProducts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderProducts();
+            }, (error) => {
+                console.error("Error fetching products:", error);
+            });
+
+            // Cart listener
+            const cartPath = `/artifacts/${appId}/users/${userId}/cart`;
+            const cartRef = collection(db, cartPath);
+            onSnapshot(cartRef, (snapshot) => {
+                currentCart = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                renderCart();
+            }, (error) => {
+                console.error("Error fetching cart:", error);
+            });
+        }
+
+        // --- Initial Data ---
+        async function addInitialProducts() {
+            const productsPath = `/artifacts/${appId}/users/${userId}/products`;
+            const products = [
+                {
+                    name: "Classic Cotton T-Shirt",
+                    category: "T-Shirt",
+                    gender: "Men",
+                    price: 24.99,
+                    image_url: "https://placehold.co/400x600/1e293b/FFFFFF?text=Men%27s+Tee",
+                    description: "A timeless, comfortable cotton t-shirt for everyday wear.",
+                    stock: {
+                        "Black": { "S": { quantity: 15 }, "M": { quantity: 20 }, "L": { quantity: 10 } },
+                        "White": { "S": { quantity: 12 }, "M": { quantity: 18 }, "L": { quantity: 8 } }
+                    }
+                },
+                {
+                    name: "Women's Comfort Hoodie",
+                    category: "Hoodie",
+                    gender: "Women",
+                    price: 49.99,
+                    image_url: "https://placehold.co/400x600/fbbf24/FFFFFF?text=Women%27s+Hoodie",
+                    description: "Soft and stylish hoodie, perfect for a cozy night in or a casual day out.",
+                    stock: {
+                        "Yellow": { "S": { quantity: 10 }, "M": { quantity: 15 }, "L": { quantity: 12 } },
+                        "Gray": { "S": { quantity: 8 }, "M": { quantity: 10 }, "L": { quantity: 9 } }
+                    }
+                },
+                {
+                    name: "D1 Signature Sweatpants",
+                    category: "Sweatpants",
+                    gender: "Men",
+                    price: 39.99,
+                    image_url: "https://placehold.co/400x600/94a3b8/FFFFFF?text=Men%27s+Pants",
+                    description: "Comfortable and durable sweatpants with the signature D1 logo.",
+                    stock: {
+                        "Gray": { "S": { quantity: 20 }, "M": { quantity: 25 }, "L": { quantity: 18 } }
+                    }
+                },
+                {
+                    name: "Female Basic Leggings",
+                    category: "Leggings",
+                    gender: "Women",
+                    price: 29.99,
+                    image_url: "https://placehold.co/400x600/d1d5db/000000?text=Women%27s+Leggings",
+                    description: "High-waisted leggings that provide comfort and support for any activity.",
+                    stock: {
+                        "Light Gray": { "S": { quantity: 15 }, "M": { quantity: 18 }, "L": { quantity: 14 } }
+                    }
+                }
+            ];
+            for (const product of products) {
+                await addDoc(collection(db, productsPath), product);
+            }
+        }
+
+
+        // --- UI Rendering ---
+        function renderProducts(filteredCategory = 'all') {
+            const productsToRender = filteredCategory === 'all'
+                ? currentProducts
+                : currentProducts.filter(p => p.gender === filteredCategory);
+
+            productList.innerHTML = '';
+            if (productsToRender.length === 0) {
+                productList.innerHTML = `<p class="text-center text-gray-500 mt-8">No products available yet.</p>`;
+                return;
+            }
+
+            productsToRender.forEach(product => {
+                const productCard = document.createElement('div');
+                productCard.className = 'bg-white rounded-lg shadow-md overflow-hidden p-4 flex flex-col items-center cursor-pointer hover:shadow-xl transition-shadow duration-300';
+                productCard.innerHTML = `
+                    <img src="${product.image_url}" alt="${product.name}" class="w-full h-48 object-cover rounded-md mb-4">
+                    <h3 class="text-lg font-semibold">${product.name}</h3>
+                    <p class="text-gray-600">${product.category}</p>
+                    <p class="text-xl font-bold mt-2">R${product.price.toFixed(2)}</p>
+                `;
+                productCard.onclick = () => openProductModal(product);
+                productList.appendChild(productCard);
+            });
+        }
+
+        function renderCart() {
+            cartItemsContainer.innerHTML = '';
+            let total = 0;
+            cartCount.textContent = currentCart.length;
+
+            if (currentCart.length === 0) {
+                cartItemsContainer.innerHTML = `<p class="text-center text-gray-500">Your cart is empty.</p>`;
+            } else {
+                currentCart.forEach(item => {
+                    const itemDiv = document.createElement('div');
+                    itemDiv.className = 'flex items-center justify-between py-2 border-b border-gray-200 last:border-b-0';
+                    itemDiv.innerHTML = `
+                        <div class="flex items-center">
+                            <img src="${item.image_url}" alt="${item.name}" class="w-16 h-16 object-cover rounded-md mr-4">
+                            <div>
+                                <h4 class="font-semibold">${item.name}</h4>
+                                <p class="text-sm text-gray-600">Size: ${item.size}, Color: ${item.color}</p>
+                                <p class="text-sm text-gray-600">Qty: ${item.quantity}</p>
+                            </div>
+                        </div>
+                        <p class="font-bold">R${(item.price * item.quantity).toFixed(2)}</p>
+                    `;
+                    cartItemsContainer.appendChild(itemDiv);
+                    total += item.price * item.quantity;
+                });
+            }
+            cartTotal.textContent = total.toFixed(2);
+        }
+
+        // --- Modal Functions ---
+        function openProductModal(product) {
+            selectedProduct = product;
+            productDetailsContainer.innerHTML = `
+                <div class="flex flex-col md:flex-row items-center md:items-start">
+                    <img src="${product.image_url}" alt="${product.name}" class="w-full md:w-1/2 rounded-lg mb-4 md:mb-0">
+                    <div class="md:ml-8 w-full">
+                        <h2 class="text-2xl font-bold mb-2">${product.name}</h2>
+                        <p class="text-lg text-gray-700 mb-4">R${product.price.toFixed(2)}</p>
+                        <p class="text-gray-600 mb-4">${product.description || 'No description available.'}</p>
+                        <div class="mb-4">
+                            <label for="size-select" class="block font-semibold">Size</label>
+                            <select id="size-select" class="mt-1 block w-full p-2 border border-gray-300 rounded-md">
+                                <option value="" disabled selected>Select a size</option>
+                                ${Object.keys(product.stock).map(color => Object.keys(product.stock[color]).map(size => `<option value="${size}">${size}</option>`).join('')).join('')}
+                            </select>
+                        </div>
+                        <div class="mb-4">
+                            <label for="color-select" class="block font-semibold">Color</label>
+                            <select id="color-select" class="mt-1 block w-full p-2 border border-gray-300 rounded-md">
+                                <option value="" disabled selected>Select a color</option>
+                                ${Object.keys(product.stock).map(color => `<option value="${color}">${color}</option>`).join('')}
+                            </select>
+                        </div>
+                        <button id="add-to-cart-btn" class="bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg w-full hover:bg-indigo-700 transition duration-300">
+                            Add to Cart
+                        </button>
+                    </div>
+                </div>
+            `;
+            productModal.style.display = 'block';
+
+            document.getElementById('add-to-cart-btn').onclick = handleAddToCart;
+        }
+
+        function handleAddToCart() {
+            const sizeSelect = document.getElementById('size-select');
+            const colorSelect = document.getElementById('color-select');
+            const size = sizeSelect.value;
+            const color = colorSelect.value;
+
+            if (!size || !color) {
+                alertModal("Please select both size and color.");
+                return;
+            }
+
+            const stockQuantity = selectedProduct.stock[color]?.[size]?.quantity || 0;
+            if (stockQuantity <= 0) {
+                alertModal("This item is currently out of stock.");
+                return;
+            }
+
+            const cartItem = {
+                id: selectedProduct.id + '-' + size + '-' + color,
+                productId: selectedProduct.id,
+                name: selectedProduct.name,
+                price: selectedProduct.price,
+                image_url: selectedProduct.image_url,
+                size: size,
+                color: color,
+                quantity: 1
+            };
+
+            const existingCartItemIndex = currentCart.findIndex(item => item.id === cartItem.id);
+
+            if (existingCartItemIndex > -1) {
+                updateCartItemQuantity(currentCart[existingCartItemIndex].id, currentCart[existingCartItemIndex].quantity + 1);
+            } else {
+                addCartItem(cartItem);
+            }
+            closeProductModal();
+        }
+
+        function openCartModal() {
+            cartModal.style.display = 'block';
+        }
+
+        function closeCartModal() {
+            cartModal.style.display = 'none';
+        }
+
+        function closeProductModal() {
+            productModal.style.display = 'none';
+        }
+
+        // --- Firestore Operations ---
+        async function addProduct(productData) {
+            try {
+                const productsPath = `/artifacts/${appId}/users/${userId}/products`;
+                await addDoc(collection(db, productsPath), productData);
+                alertModal("Product added successfully!");
+                addProductForm.reset();
+            } catch (e) {
+                alertModal("Error adding product: " + e.message);
+            }
+        }
+
+        async function addCartItem(itemData) {
+            try {
+                const cartPath = `/artifacts/${appId}/users/${userId}/cart`;
+                const q = query(collection(db, cartPath), where("id", "==", itemData.id));
+                const querySnapshot = await getDocs(q);
+
+                if (querySnapshot.empty) {
+                     await addDoc(collection(db, cartPath), itemData);
+                } else {
+                    const docRef = doc(db, cartPath, querySnapshot.docs[0].id);
+                    await setDoc(docRef, itemData);
+                }
+                
+                alertModal("Item added to cart!");
+            } catch (e) {
+                alertModal("Error adding to cart: " + e.message);
+            }
+        }
+
+        async function updateCartItemQuantity(itemId, newQuantity) {
+            try {
+                 const cartPath = `/artifacts/${appId}/users/${userId}/cart`;
+                const q = query(collection(db, cartPath), where("id", "==", itemId));
+                const querySnapshot = await getDocs(q);
+                 if (!querySnapshot.empty) {
+                    const docRef = doc(db, cartPath, querySnapshot.docs[0].id);
+                    await setDoc(docRef, { quantity: newQuantity }, { merge: true });
+                 }
+            } catch (e) {
+                console.error("Error updating cart quantity:", e);
+            }
+        }
+
+        async function deleteCart() {
+            try {
+                const cartPath = `/artifacts/${appId}/users/${userId}/cart`;
+                const querySnapshot = await getDocs(collection(db, cartPath));
+                const batch = [];
+                querySnapshot.forEach(doc => {
+                    batch.push(deleteDoc(doc.ref));
+                });
+                await Promise.all(batch);
+                alertModal("Thank you for your purchase! Your order has been placed.");
+                closeCartModal();
+            } catch (e) {
+                alertModal("Error during checkout: " + e.message);
+            }
+        }
+
+        // --- Event Listeners ---
+        toggleViewBtn.addEventListener('click', () => {
+            if (adminSection.style.display === 'block') {
+                adminSection.style.display = 'none';
+                shopSection.style.display = 'block';
+                toggleViewBtn.textContent = 'Switch to Admin View';
+            } else {
+                adminSection.style.display = 'block';
+                shopSection.style.display = 'none';
+                toggleViewBtn.textContent = 'Switch to Shop View';
+            }
+        });
+
+        document.getElementById('cart-icon').addEventListener('click', openCartModal);
+
+        document.getElementById('cart-close-btn').addEventListener('click', closeCartModal);
+
+        document.getElementById('product-close-btn').addEventListener('click', closeProductModal);
+
+        document.getElementById('checkout-btn').addEventListener('click', deleteCart);
+
+        // Filter buttons
+        document.getElementById('filter-all').addEventListener('click', () => renderProducts('all'));
+        document.getElementById('filter-men').addEventListener('click', () => renderProducts('Men'));
+        document.getElementById('filter-women').addEventListener('click', () => renderProducts('Women'));
+        
+        // Add Product Form Submit
+        addProductForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const productData = {
+                name: formData.get('product-name'),
+                category: formData.get('category'),
+                gender: formData.get('gender'),
+                price: parseFloat(formData.get('price')),
+                image_url: formData.get('image-url') || 'https://placehold.co/400x600/000000/FFFFFF?text=D1+Wears',
+                description: formData.get('description'),
+                stock: JSON.parse(formData.get('stock-options'))
+            };
+            addProduct(productData);
+        });
+
+        // Custom Modal
+        function alertModal(message) {
+            const modal = document.createElement('div');
+            modal.className = 'modal';
+            modal.innerHTML = `
+                <div class="modal-content text-center p-8">
+                    <span class="close-btn text-3xl cursor-pointer" onclick="this.parentElement.parentElement.style.display='none'">&times;</span>
+                    <h2 class="text-2xl font-bold mb-4">Notification</h2>
+                    <p class="text-lg">${message}</p>
+                    <button class="mt-6 bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-indigo-700 transition duration-300" onclick="this.parentElement.parentElement.style.display='none'">
+                        OK
+                    </button>
+                </div>
+            `;
+            document.body.appendChild(modal);
+            modal.style.display = 'block';
+        }
+    </script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <!-- Main Header -->
+    <header class="bg-white shadow-md py-4 px-6 flex flex-col md:flex-row justify-between items-center sticky top-0 z-50">
+        <div class="flex items-center mb-4 md:mb-0">
+            <!-- Replace with user's logo -->
+            <img src="https://placehold.co/150x50/374151/FFFFFF?text=D1+WEARS" alt="D1 Wears Logo" class="h-10 mr-4">
+            <h1 class="text-2xl font-bold">D1 Wears Est. 2025</h1>
+        </div>
+        <div class="flex items-center space-x-4">
+            <button id="toggle-view-btn" class="bg-gray-200 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-300 transition duration-300">Switch to Admin View</button>
+            <div class="relative cursor-pointer" id="cart-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-gray-600 hover:text-gray-800 transition duration-300" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M7 18c-1.1 0-1.99.9-1.99 2S5.9 22 7 22s2-.9 2-2-.9-2-2-2zm10 0c-1.1 0-1.99.9-1.99 2s.89 2 1.99 2 2-.9 2-2-.9-2-2-2zm-3.8-8.2l-.7.8H7c-1.1 0-1.99.9-1.99 2S5.9 14 7 14h11c.55 0 1-.45 1-1l1.55-5.59c.28-.97-.24-2.01-1.22-2.29L16.27 4.1c-.97-.28-2.01.24-2.29 1.22L13.7 6H7l-1.63-3.13c-.22-.43-.65-.7-1.11-.7H2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.59-.25.91 0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2s-.9-2-2-2H7.42c-.22 0-.44-.09-.6-.24-.16-.16-.25-.37-.25-.59v-.03c0-.14.05-.28.14-.42l.85-1.55H12.2l-1.36 2.45c-.16.28-.25.59-.25.91 0 .55.45 1 1 1h8v-2h-7.61c-.48 0-.9-.37-.99-.85l-1.29-2.23zM15 8l1.45-2.58c.28-.5.1-.92-.38-1.07l-2.2-1.39c-.48-.25-.85.12-1.07.6l-1.7 3c-.22.4-.1.88.2 1.25.32.37.8.44 1.13.16l1.3-2.19L15 8z"/>
+                </svg>
+                <span id="cart-count" class="absolute top-0 right-0 bg-red-500 text-white rounded-full text-xs w-5 h-5 flex items-center justify-center -mt-2 -mr-2">0</span>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto p-4 md:p-8">
+        <!-- Shop Section -->
+        <section id="shop-section" class="py-12">
+            <h2 class="text-4xl font-bold text-center mb-10">Our Collection</h2>
+            
+            <div class="flex justify-center space-x-4 mb-8">
+                <button id="filter-all" class="bg-gray-200 text-gray-800 px-6 py-2 rounded-full hover:bg-gray-300 transition duration-300">All</button>
+                <button id="filter-men" class="bg-gray-200 text-gray-800 px-6 py-2 rounded-full hover:bg-gray-300 transition duration-300">Men's Wear</button>
+                <button id="filter-women" class="bg-gray-200 text-gray-800 px-6 py-2 rounded-full hover:bg-gray-300 transition duration-300">Female Wear</button>
+            </div>
+            
+            <hr class="border-t border-gray-400 my-8">
+
+            <div id="product-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- Products will be dynamically loaded here -->
+            </div>
+        </section>
+
+        <!-- Admin Section (Hidden by default) -->
+        <section id="admin-section" class="py-12 hidden">
+            <h2 class="text-4xl font-bold text-center mb-10">Admin Dashboard</h2>
+            <div class="bg-white p-6 md:p-8 rounded-lg shadow-md max-w-2xl mx-auto">
+                <h3 class="text-2xl font-semibold mb-6">Add New Product</h3>
+                <form id="add-product-form" class="space-y-4">
+                    <div>
+                        <label for="product-name" class="block text-sm font-medium text-gray-700">Product Name</label>
+                        <input type="text" id="product-name" name="product-name" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                    </div>
+                    <div>
+                        <label for="category" class="block text-sm font-medium text-gray-700">Category (e.g., T-Shirt, Hoodie)</label>
+                        <input type="text" id="category" name="category" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                    </div>
+                    <div>
+                        <label for="gender" class="block text-sm font-medium text-gray-700">Gender</label>
+                        <select id="gender" name="gender" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                            <option value="Men">Men</option>
+                            <option value="Women">Women</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="price" class="block text-sm font-medium text-gray-700">Price (R)</label>
+                        <input type="number" id="price" name="price" step="0.01" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2">
+                    </div>
+                    <div>
+                        <label for="image-url" class="block text-sm font-medium text-gray-700">Image URL</label>
+                        <input type="url" id="image-url" name="image-url" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" placeholder="e.g., https://placehold.co/400x600">
+                    </div>
+                    <div>
+                        <label for="description" class="block text-sm font-medium text-gray-700">Description</label>
+                        <textarea id="description" name="description" rows="3" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2"></textarea>
+                    </div>
+                    <div>
+                        <label for="stock-options" class="block text-sm font-medium text-gray-700">Stock Options (JSON format)</label>
+                        <textarea id="stock-options" name="stock-options" rows="6" required class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2" placeholder='Example: {"Black": {"S": {"quantity": 10}, "M": {"quantity": 15}}}'></textarea>
+                        <p class="text-xs text-gray-500 mt-1">Format: `{"color": {"size": {"quantity": number}}}`</p>
+                    </div>
+                    <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-indigo-700 transition duration-300">Add Product</button>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-gray-800 text-white py-6 mt-12">
+        <div class="container mx-auto text-center">
+            <p>&copy; 2025 D1 Wears. All rights reserved.</p>
+        </div>
+    </footer>
+
+    <!-- Product Details Modal -->
+    <div id="product-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" id="product-close-btn">&times;</span>
+            <div id="product-details">
+                <!-- Product details will be dynamically loaded here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Shopping Cart Modal -->
+    <div id="cart-modal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" id="cart-close-btn">&times;</span>
+            <h2 class="text-2xl font-bold mb-4">Your Shopping Cart</h2>
+            <div id="cart-items" class="space-y-4 max-h-96 overflow-y-auto pr-2">
+                <!-- Cart items will be dynamically loaded here -->
+            </div>
+            <div class="mt-6 pt-4 border-t border-gray-300 flex justify-between items-center">
+                <p class="text-xl font-bold">Total: R<span id="cart-total">0.00</span></p>
+                <button id="checkout-btn" class="bg-indigo-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-indigo-700 transition duration-300">
+                    Checkout
+                </button>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
+
